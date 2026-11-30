@@ -3,8 +3,6 @@ import Cocoa
 // MARK: - Konstanten
 
 let appName = "Textli"
-let repoOwner = "imarcch"
-let repoName = "textli"
 
 let desktopURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
 
@@ -63,12 +61,6 @@ enum Prefs {
     static var showStatusBar: Bool { get { bool("showStatusBar", true) } set { store(newValue, "showStatusBar") } }
     static var showSidebar: Bool { get { bool("showSidebar", false) } set { store(newValue, "showSidebar") } }
     static var menuBarNote: Bool { get { bool("menuBarNote", false) } set { store(newValue, "menuBarNote") } }
-    static var checkUpdates: Bool { get { bool("checkUpdates", true) } set { store(newValue, "checkUpdates") } }
-
-    static var lastUpdateCheck: Date? {
-        get { d.object(forKey: "lastUpdateCheck") as? Date }
-        set { d.set(newValue, forKey: "lastUpdateCheck") }
-    }
 }
 
 // MARK: - Zuletzt geöffnet
@@ -154,81 +146,5 @@ final class MenuBarNote: NSObject, NSTextViewDelegate {
     func textDidChange(_ notification: Notification) {
         guard let text = textView?.string else { return }
         try? text.write(to: fileURL, atomically: true, encoding: .utf8)
-    }
-}
-
-// MARK: - Updates aus dem GitHub-Repo
-
-enum Updater {
-    /// Vergleicht den eingebauten Stand mit dem neusten Commit auf GitHub.
-    /// Funktioniert unabhängig davon, ob Textli per Git oder per ZIP installiert wurde.
-    static func check(manual: Bool) {
-        Prefs.lastUpdateCheck = Date()
-        let current = Bundle.main.object(forInfoDictionaryKey: "TextliCommit") as? String ?? ""
-        // Automatische Prüfung nur, wenn der eingebaute Stand bekannt ist (sonst jeden Tag eine Meldung)
-        if current.isEmpty && !manual { return }
-
-        var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(repoOwner)/\(repoName)/commits/main")!)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.timeoutInterval = 15
-
-        URLSession.shared.dataTask(with: request) { data, _, _ in
-            var latest: String?
-            if let data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                latest = json["sha"] as? String
-            }
-            DispatchQueue.main.async {
-                guard let latest else {
-                    if manual {
-                        showInfo("Update-Prüfung fehlgeschlagen",
-                                 "GitHub war nicht erreichbar, oder das Repo \(repoOwner)/\(repoName) ist privat. Updates funktionieren nur mit einem öffentlichen Repo.")
-                    }
-                    return
-                }
-                if latest == current {
-                    if manual { showInfo("Textli ist aktuell", "Du hast bereits die neuste Version.") }
-                } else {
-                    offerUpdate(to: latest, versionKnown: !current.isEmpty)
-                }
-            }
-        }.resume()
-    }
-
-    private static func offerUpdate(to sha: String, versionKnown: Bool) {
-        let alert = NSAlert()
-        if versionKnown {
-            alert.messageText = "Eine neue Textli-Version ist verfügbar"
-        } else {
-            alert.messageText = "Neuste Textli-Version installieren?"
-            alert.informativeText = "Der Stand dieser Installation ist unbekannt (z. B. aus einer ZIP-Datei gebaut). "
-        }
-        alert.informativeText += "Textli lädt die neuste Version von GitHub, baut sie im Terminal und startet neu. Deine Notizen bleiben erhalten."
-        alert.addButton(withTitle: "Jetzt aktualisieren")
-        alert.addButton(withTitle: "Später")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        runUpdate(sha: sha)
-    }
-
-    /// Lädt den Quellcode als ZIP von GitHub, baut ihn und installiert Textli neu – ganz ohne Git.
-    private static func runUpdate(sha: String) {
-        let script = """
-        #!/bin/bash
-        set -e
-        echo "Textli wird aktualisiert …"
-        TMP="$(mktemp -d)"
-        cd "$TMP"
-        curl -fsSL "https://github.com/\(repoOwner)/\(repoName)/archive/\(sha).zip" -o textli.zip
-        unzip -q textli.zip
-        cd "$(find . -mindepth 1 -maxdepth 1 -type d | head -n 1)"
-        TEXTLI_COMMIT="\(sha)" bash build.sh
-        """
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("textli-update.command")
-        do {
-            try script.write(to: url, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
-            NSWorkspace.shared.open(url)   // öffnet das Terminal
-        } catch {
-            showInfo("Update konnte nicht gestartet werden", error.localizedDescription)
-        }
     }
 }

@@ -27,7 +27,6 @@ final class SettingsController: NSWindowController {
     private let folderLabel = NSTextField(labelWithString: "")
     private let autosaveCheck = NSButton(checkboxWithTitle: "Gespeicherte Dateien automatisch sichern", target: nil, action: nil)
     private let menuBarCheck = NSButton(checkboxWithTitle: "Mini-Notiz in der Menüleiste", target: nil, action: nil)
-    private let updatesCheck = NSButton(checkboxWithTitle: "Täglich nach Updates suchen", target: nil, action: nil)
 
     private var updating = false
 
@@ -193,11 +192,10 @@ final class SettingsController: NSWindowController {
         let change = NSButton(title: "Ändern …", target: self, action: #selector(chooseFolder))
         let reveal = NSButton(title: "Im Finder zeigen", target: self, action: #selector(revealFolder))
 
-        for check in [autosaveCheck, menuBarCheck, updatesCheck] {
+        for check in [autosaveCheck, menuBarCheck] {
             check.target = self
             check.action = #selector(generalChanged)
         }
-        let checkNow = NSButton(title: "Jetzt prüfen", target: self, action: #selector(checkNow))
 
         let grid = NSGridView(views: [
             [label("Speicherort:"), folderLabel],
@@ -207,11 +205,9 @@ final class SettingsController: NSWindowController {
             [NSGridCell.emptyContentView, hint("Ungespeicherte Notizen ohne Namen werden immer als Entwurf gesichert und kommen nach einem Neustart wieder.")],
             [label("Schnellzugriff:"), menuBarCheck],
             [NSGridCell.emptyContentView, hint("Neue Schnellnotiz jederzeit mit ⌘T oder dem „+“ in der Tableiste.")],
-            [label("Updates:"), row(updatesCheck, checkNow)],
         ])
         grid.row(at: 3).topPadding = 8
         grid.row(at: 5).topPadding = 8
-        grid.row(at: 7).topPadding = 8
         return wrap(grid)
     }
 
@@ -268,7 +264,6 @@ final class SettingsController: NSWindowController {
         folderLabel.toolTip = Prefs.saveFolder.path
         autosaveCheck.state = Prefs.autosave ? .on : .off
         menuBarCheck.state = Prefs.menuBarNote ? .on : .off
-        updatesCheck.state = Prefs.checkUpdates ? .on : .off
     }
 
     @objc private func appearanceChanged(_ sender: Any?) {
@@ -321,10 +316,8 @@ final class SettingsController: NSWindowController {
         // Erst alle Werte lesen: jede Zuweisung löst ein Auffrischen der Bedienelemente aus
         let autosave = autosaveCheck.state == .on
         let menuBar = menuBarCheck.state == .on
-        let updates = updatesCheck.state == .on
         if Prefs.autosave != autosave { Prefs.autosave = autosave }
         if Prefs.menuBarNote != menuBar { Prefs.menuBarNote = menuBar }
-        if Prefs.checkUpdates != updates { Prefs.checkUpdates = updates }
     }
 
     @objc private func chooseFolder(_ sender: Any?) {
@@ -343,9 +336,5 @@ final class SettingsController: NSWindowController {
 
     @objc private func revealFolder(_ sender: Any?) {
         NSWorkspace.shared.open(Prefs.saveFolder)
-    }
-
-    @objc private func checkNow(_ sender: Any?) {
-        Updater.check(manual: true)
     }
 }

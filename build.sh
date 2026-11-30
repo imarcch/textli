@@ -21,13 +21,6 @@ swiftc -O main.swift Editor.swift Prefs.swift Theme.swift Settings.swift \
     -o "$BUNDLE/Contents/MacOS/$APP" -framework Cocoa
 cp Info.plist "$BUNDLE/Contents/Info.plist"
 
-# Versionsstand einbauen (für „Nach Updates suchen“): aus Git oder vom Updater übergeben
-PLIST="$BUNDLE/Contents/Info.plist"
-COMMIT="${TEXTLI_COMMIT:-$(git rev-parse HEAD 2>/dev/null || true)}"
-if [ -n "$COMMIT" ]; then
-    /usr/libexec/PlistBuddy -c "Add :TextliCommit string $COMMIT" "$PLIST"
-fi
-
 echo "→ Erstelle Icon …"
 if [ -f icon.png ]; then
     echo "   (verwende eigenes Bild icon.png)"

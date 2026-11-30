@@ -29,11 +29,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         applyGlobalPrefs()
         NotificationCenter.default.addObserver(self, selector: #selector(applyGlobalPrefs),
                                                name: .prefsChanged, object: nil)
-
-        if Prefs.checkUpdates,
-           Date().timeIntervalSince(Prefs.lastUpdateCheck ?? .distantPast) > 24 * 60 * 60 {
-            Updater.check(manual: false)
-        }
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -292,7 +287,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     @objc func toggleSidebar(_ sender: Any?) { Prefs.showSidebar.toggle() }
     @objc func toggleStatusBar(_ sender: Any?) { Prefs.showStatusBar.toggle() }
-    @objc func checkForUpdates(_ sender: Any?) { Updater.check(manual: true) }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
@@ -402,7 +396,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             item("Über \(appName)", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             .separator(),
             item("Einstellungen …", #selector(showSettings(_:)), ","),
-            item("Nach Updates suchen …", #selector(checkForUpdates(_:))),
             .separator(),
             item("\(appName) ausblenden", #selector(NSApplication.hide(_:)), "h"),
             item("Andere ausblenden", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),

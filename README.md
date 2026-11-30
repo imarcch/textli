@@ -51,15 +51,12 @@ bash build.sh
 `build.sh` baut `Textli.app`, erzeugt das Icon und installiert die App in `/Applications`
 (bzw. `~/Applications`). Danach legt es sie ins Dock und startet sie.
 
-## Updates
+## Aktualisieren
 
-Textli prüft einmal täglich, ob es auf GitHub eine neuere Version gibt (abschaltbar).
-Mit „Jetzt aktualisieren“ lädt Textli den neusten Quellcode als ZIP von GitHub, baut ihn im Terminal und startet neu.
-Das klappt auch, wenn Textli nicht per Git installiert wurde. Manuell prüfst du über „Textli → Nach Updates suchen …“.
-
-Voraussetzungen:
-- Das Repo muss **öffentlich** sein, weil Textli ohne Anmeldung auf GitHub zugreift.
-- Die Xcode Command Line Tools müssen installiert sein, weil jedes Update neu gebaut wird.
+```bash
+cd textli
+git pull && bash build.sh
+```
 
 ## Icon
 
@@ -72,7 +69,7 @@ Ohne sie zeichnet `make_icon.swift` ein Standard-Icon.
 |---|---|
 | `main.swift` | App-Steuerung, Menüs, Sitzung, Zuletzt geöffnet, Dock-Menü |
 | `Editor.swift` | Editor-Fenster, Seitenleiste, Statusleiste, Listen, Checklisten, Links, Autosave, Drucken |
-| `Prefs.swift` | Einstellungen, Tastenkürzel ⌃⌥N, Menüleisten-Notiz, Update-Prüfung |
+| `Prefs.swift` | Einstellungen, Zuletzt geöffnet, Menüleisten-Notiz |
 | `Theme.swift` | Theme-Modell, Vorlagen, eigene Vorlagen |
 | `Settings.swift` | Einstellungsfenster (Darstellung, Allgemein) |
 | `Info.plist` | App-Metadaten |
