@@ -17,7 +17,8 @@ rm -rf build
 BUNDLE="build/$APP.app"
 mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 
-swiftc -O main.swift Theme.swift Settings.swift -o "$BUNDLE/Contents/MacOS/$APP" -framework Cocoa
+swiftc -O main.swift Editor.swift Prefs.swift Theme.swift Settings.swift \
+    -o "$BUNDLE/Contents/MacOS/$APP" -framework Cocoa
 cp Info.plist "$BUNDLE/Contents/Info.plist"
 
 echo "→ Erstelle Icon …"

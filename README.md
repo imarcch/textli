@@ -1,21 +1,42 @@
 # Textli
 
-Ein kleiner, schlichter Texteditor für macOS – für reine `.txt`-Dateien.
+Ein schlanker Texteditor und Notizblock für macOS. Textli speichert alles als reine `.txt`-Dateien.
 
 <img src="icon.png" width="128" alt="Textli-Icon">
 
 ## Funktionen
 
-- **Dock-Icon:** Ein Klick öffnet die App. Ist kein Fenster offen, öffnet sich automatisch ein neues.
-- **Speichern (⌘S):** fragt nach einem Namen und legt `Name.txt` auf dem Schreibtisch ab. Ist die Datei schon gespeichert, wird sie überschrieben.
-- **Speichern unter (⇧⌘S), Öffnen (⌘O), Neu (⌘N).** Dateien lassen sich auch aufs Dock-Icon ziehen.
-- **Listen:** Eine Zeile mit `- ` beginnen. Enter setzt die Liste fort, 2× Enter oder Backspace beendet sie.
+### Schreiben
+- **Listen:** Eine Zeile mit `- `, `* ` oder `1. ` beginnen. Enter setzt die Liste fort, Nummern zählen automatisch weiter.
+  Ein leerer Punkt plus Enter rückt aus oder beendet die Liste. Backspace direkt hinter dem Zeichen entfernt es.
+- **Checklisten:** `- [ ] Aufgabe`. Ein Klick auf `[ ]` hakt ab (`[x]`), erledigte Punkte werden durchgestrichen.
+- **Ein-/Ausrücken:** Tab und ⇧Tab in Listenzeilen.
 - **Klickbare Links:** URLs und E-Mail-Adressen werden automatisch erkannt. ⌘K fügt einen Link ein.
-- **Themes (⌘,):** Hintergrund-, Text- und Akzentfarbe, Schrift, Grösse, Zeilenabstand, Rand, Deckkraft und Milchglas-Effekt.
-  Dazu kommen sechs Vorlagen (⌥⌘1 bis ⌥⌘6). Mit ⌘+ und ⌘- änderst du die Schriftgrösse.
-- **Ungespeicherte Änderungen:** Beim Schliessen fragt Textli nach.
+- **Zeilen:** ⌥↑ und ⌥↓ verschieben Zeilen, ⇧⌘D dupliziert sie.
+- **Suchen & Ersetzen:** ⌘F, ⌥⌘F, ⌘G und ⇧⌘G. Gross-/Kleinschreibung stellst du im Lupen-Menü der Suchleiste ein.
+- **Wörter- und Zeichenzähler** in der Statusleiste (⌘/), auch für die Auswahl.
 
-Gespeichert wird immer reiner UTF-8-Text. Themes und Links betreffen nur die Anzeige.
+### Dateien & Sicherheit
+- **Speichern (⌘S):** fragt nach einem Namen und legt die Datei im Speicherort ab (Standard: Schreibtisch, änderbar in den Einstellungen).
+- **Automatisch speichern:** Gespeicherte Dateien werden laufend gesichert.
+  Notizen ohne Namen bleiben als Entwurf erhalten, auch nach einem Absturz.
+- **Fenster wiederherstellen:** Beim Start öffnet sich alles wieder, was zuletzt offen war.
+- **Zuletzt geöffnet** findest du im Menü „Ablage“ und per Rechtsklick aufs Dock-Icon.
+- **Seitenleiste (⌃⌘S):** zeigt alle `.txt`-Dateien im Speicherort, die neusten zuerst.
+- **Drucken (⌘P)** und **Als PDF exportieren**, jeweils mit der gewählten Schrift.
+
+### Fenster & Zugriff
+- **Tabs:** ⌘T öffnet eine neue Schnellnotiz als Tab, die Tableiste mit „+“ ist immer sichtbar. ⌘N öffnet ein eigenes Fenster.
+- **Fokus-Modus (⇧⌘F):** Vollbild mit zentrierter, schmaler Textspalte.
+- **Immer im Vordergrund (⌥⌘T)** für das aktuelle Fenster.
+- **Mini-Notiz in der Menüleiste** (in den Einstellungen einschalten).
+
+### Aussehen (⌘,)
+- Hintergrund-, Text- und Akzentfarbe, Schrift, Grösse, Zeilenabstand, Rand, Deckkraft und Milchglas.
+- Sechs Vorlagen sind eingebaut. Eigene Vorlagen kannst du benennen und sichern. ⌥⌘1 bis ⌥⌘9 wechseln direkt.
+  Mit ⌘+ und ⌘- änderst du die Schriftgrösse.
+
+Gespeichert wird immer reiner UTF-8-Text. Farben, Links und Checkbox-Darstellung betreffen nur die Anzeige.
 
 ## Installieren
 
@@ -29,7 +50,13 @@ bash build.sh
 
 `build.sh` baut `Textli.app`, erzeugt das Icon und installiert die App in `/Applications`
 (bzw. `~/Applications`). Danach legt es sie ins Dock und startet sie.
-Für ein Update genügt `git pull && bash build.sh`.
+
+## Aktualisieren
+
+```bash
+cd textli
+git pull && bash build.sh
+```
 
 ## Icon
 
@@ -40,9 +67,11 @@ Ohne sie zeichnet `make_icon.swift` ein Standard-Icon.
 
 | Datei | Inhalt |
 |---|---|
-| `main.swift` | App, Editor-Fenster, Menüs, Speichern/Öffnen, Listen, Links |
-| `Theme.swift` | Theme-Modell, Vorlagen, Speicherung |
-| `Settings.swift` | Einstellungsfenster |
+| `main.swift` | App-Steuerung, Menüs, Sitzung, Zuletzt geöffnet, Dock-Menü |
+| `Editor.swift` | Editor-Fenster, Seitenleiste, Statusleiste, Listen, Checklisten, Links, Autosave, Drucken |
+| `Prefs.swift` | Einstellungen, Zuletzt geöffnet, Menüleisten-Notiz |
+| `Theme.swift` | Theme-Modell, Vorlagen, eigene Vorlagen |
+| `Settings.swift` | Einstellungsfenster (Darstellung, Allgemein) |
 | `Info.plist` | App-Metadaten |
 | `build.sh` | Bauen, Installieren, Dock |
 | `make_icon.swift` | Standard-Icon (falls keine `icon.png` vorhanden ist) |

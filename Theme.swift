@@ -65,6 +65,8 @@ final class ThemeManager {
               font: "system", fontSize: 15, lineHeight: 1.3, padding: 20, opacity: 0.55, blur: true),
     ]
 
+    private let customKey = "customThemes"
+
     var theme: Theme {
         didSet {
             guard theme != oldValue else { return }
@@ -73,12 +75,43 @@ final class ThemeManager {
         }
     }
 
+    /// Vom Benutzer gespeicherte Vorlagen
+    var customThemes: [Theme] {
+        didSet {
+            if let data = try? JSONEncoder().encode(customThemes) { UserDefaults.standard.set(data, forKey: customKey) }
+            NotificationCenter.default.post(name: Self.didChange, object: nil)
+        }
+    }
+
+    var allThemes: [Theme] { Self.presets + customThemes }
+
+    /// Eigene Vorlage, die genau wie das aktuelle Theme aussieht (falls vorhanden)
+    var matchingCustomTheme: Theme? { customThemes.first { $0.looksLike(theme) } }
+
+    func saveCurrent(as name: String) {
+        var t = theme
+        t.name = name
+        customThemes.removeAll { $0.name == name }
+        customThemes.append(t)
+        theme = t
+    }
+
+    func deleteCustom(named name: String) {
+        customThemes.removeAll { $0.name == name }
+    }
+
     private init() {
         if let data = UserDefaults.standard.data(forKey: key),
            let saved = try? JSONDecoder().decode(Theme.self, from: data) {
             theme = saved
         } else {
             theme = Self.presets[0]
+        }
+        if let data = UserDefaults.standard.data(forKey: customKey),
+           let saved = try? JSONDecoder().decode([Theme].self, from: data) {
+            customThemes = saved
+        } else {
+            customThemes = []
         }
     }
 }

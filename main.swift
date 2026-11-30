@@ -1,338 +1,39 @@
 import Cocoa
 import UniformTypeIdentifiers
 
-let appName = "Textli"
-let desktopURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
-
-// MARK: - Ein Editor-Fenster
-
-final class EditorController: NSWindowController, NSWindowDelegate, NSTextViewDelegate {
-    private(set) var textView: NSTextView!
-    var fileURL: URL? { didSet { updateTitle() } }
-    var isDirty = false { didSet { window?.isDocumentEdited = isDirty } }
-    var onClose: ((EditorController) -> Void)?
-
-    var isEmptyAndUntouched: Bool { fileURL == nil && !isDirty && textView.string.isEmpty }
-
-    private let blurView = NSVisualEffectView()
-    private let tintView = NSView()
-
-    init() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 500),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                              backing: .buffered, defer: false)
-        window.minSize = NSSize(width: 300, height: 200)
-        window.isReleasedWhenClosed = false
-        // Durchgehende Farbe bis in die Titelleiste, Transparenz möglich
-        window.titlebarAppearsTransparent = true
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        super.init(window: window)
-        window.delegate = self
-
-        // Ebenen: Milchglas → Farbfläche → Text
-        let container = NSView(frame: window.contentLayoutRect)
-        blurView.blendingMode = .behindWindow
-        blurView.material = .underWindowBackground
-        blurView.state = .active
-        tintView.wantsLayer = true
-
-        let scroll = NSTextView.scrollableTextView()
-        scroll.drawsBackground = false
-        for v in [blurView, tintView, scroll] as [NSView] {
-            v.frame = container.bounds
-            v.autoresizingMask = [.width, .height]
-            container.addSubview(v)
-        }
-
-        let tv = scroll.documentView as! NSTextView
-        tv.isRichText = false
-        tv.allowsUndo = true
-        tv.drawsBackground = false
-        tv.isAutomaticQuoteSubstitutionEnabled = false
-        tv.isAutomaticDashSubstitutionEnabled = false
-        tv.isAutomaticTextReplacementEnabled = false
-        tv.isAutomaticSpellingCorrectionEnabled = false
-        tv.usesFindBar = true
-        tv.isIncrementalSearchingEnabled = true
-        tv.isAutomaticLinkDetectionEnabled = false   // wir erkennen Links selbst
-        tv.delegate = self
-        textView = tv
-        window.contentView = container
-        window.initialFirstResponder = tv
-        updateTitle()
-        applyTheme()
-        NotificationCenter.default.addObserver(self, selector: #selector(applyTheme),
-                                               name: ThemeManager.didChange, object: nil)
-    }
-
-    // MARK: Theme anwenden
-
-    @objc func applyTheme() {
-        let t = ThemeManager.shared.theme
-        let bg = t.backgroundColor
-        let font = t.nsFont
-
-        window?.appearance = NSAppearance(named: bg.isDark ? .darkAqua : .aqua)
-        blurView.isHidden = !t.blur
-        tintView.layer?.backgroundColor = bg.withAlphaComponent(t.opacity).cgColor
-        window?.invalidateShadow()
-
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineHeightMultiple = t.lineHeight
-        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: t.textColor, .paragraphStyle: paragraph]
-
-        textView.font = font
-        textView.textColor = t.textColor
-        textView.insertionPointColor = t.accentColor
-        textView.defaultParagraphStyle = paragraph
-        textView.typingAttributes = attrs
-        textView.selectedTextAttributes = [.backgroundColor: t.accentColor.withAlphaComponent(0.3)]
-        textView.linkTextAttributes = [
-            .foregroundColor: t.accentColor,
-            .underlineStyle: NSUnderlineStyle.single.rawValue,
-            .cursor: NSCursor.pointingHand,
-        ]
-        textView.textContainerInset = NSSize(width: t.padding, height: max(10, t.padding * 0.6))
-        if let storage = textView.textStorage, storage.length > 0 {
-            storage.addAttributes(attrs, range: NSRange(location: 0, length: storage.length))
-        }
-    }
-
-    required init?(coder: NSCoder) { fatalError("not used") }
-
-    private func updateTitle() {
-        window?.title = fileURL?.lastPathComponent ?? "Ohne Titel"
-        window?.representedURL = fileURL
-    }
-
-    static func readText(from url: URL) throws -> String {
-        if let text = try? String(contentsOf: url, encoding: .utf8) { return text }
-        return try String(contentsOf: url, encoding: .isoLatin1)
-    }
-
-    func setContent(_ text: String, url: URL) {
-        textView.string = text
-        fileURL = url
-        isDirty = false
-        textView.undoManager?.removeAllActions()
-        applyTheme()
-        highlightLinks()
-    }
-
-    func textDidChange(_ notification: Notification) {
-        isDirty = true
-        highlightLinks()
-    }
-
-    // MARK: Klickbare Links
-
-    private static let linkDetector = try! NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
-
-    /// Markiert alle URLs im Text als klickbare Links (nur Anzeige – die Datei bleibt reiner Text).
-    private func highlightLinks() {
-        guard let storage = textView.textStorage else { return }
-        let full = NSRange(location: 0, length: storage.length)
-        storage.beginEditing()
-        storage.removeAttribute(.link, range: full)
-        for match in Self.linkDetector.matches(in: storage.string, range: full) {
-            if let url = match.url { storage.addAttribute(.link, value: url, range: match.range) }
-        }
-        storage.endEditing()
-        // Weitertippen direkt nach einem Link soll keinen Link erzeugen
-        textView.typingAttributes.removeValue(forKey: .link)
-    }
-
-    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
-        let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:))
-        if let url { NSWorkspace.shared.open(url) }
-        return true
-    }
-
-    /// ⌘K: Link einfügen
-    @objc func insertLink(_ sender: Any?) {
-        let alert = NSAlert()
-        alert.messageText = "Link einfügen"
-        alert.informativeText = "Adresse eingeben, z. B. www.beispiel.ch"
-        alert.addButton(withTitle: "Einfügen")
-        alert.addButton(withTitle: "Abbrechen")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        field.placeholderString = "https://"
-        if let clip = NSPasteboard.general.string(forType: .string),
-           clip.hasPrefix("http") || clip.hasPrefix("www.") {
-            field.stringValue = clip.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-
-        var address = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !address.isEmpty else { return }
-        if !address.contains("://") && !address.hasPrefix("mailto:") { address = "https://" + address }
-        textView.insertText(address, replacementRange: textView.selectedRange())
-        window?.makeFirstResponder(textView)
-    }
-
-    // MARK: Aufzählungen mit „- “
-
-    private static let bulletRegex = try! NSRegularExpression(pattern: "^([ \\t]*)- ")
-
-    /// Infos zur Zeile, in der der Cursor steht – nur wenn sie mit „- “ beginnt.
-    private func bulletLine() -> (lineStart: Int, indent: Int, prefixLength: Int, content: String, cursor: Int)? {
-        let sel = textView.selectedRange()
-        guard sel.length == 0 else { return nil }
-        let ns = textView.string as NSString
-        let lineRange = ns.lineRange(for: NSRange(location: sel.location, length: 0))
-        var line = ns.substring(with: lineRange)
-        if line.hasSuffix("\n") { line.removeLast() }
-        let lineNS = line as NSString
-        guard let m = Self.bulletRegex.firstMatch(in: line, range: NSRange(location: 0, length: lineNS.length)) else { return nil }
-        let prefixLength = m.range.length
-        let content = lineNS.substring(from: prefixLength)
-        return (lineRange.location, m.range(at: 1).length, prefixLength, content, sel.location - lineRange.location)
-    }
-
-    func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        switch selector {
-        case #selector(NSResponder.insertNewline(_:)):  return handleNewlineInList()
-        case #selector(NSResponder.deleteBackward(_:)): return handleBackspaceInList()
-        default: return false
-        }
-    }
-
-    /// Enter: neuer Listenpunkt – oder, bei leerem Punkt (2× Enter), Liste beenden.
-    private func handleNewlineInList() -> Bool {
-        guard let line = bulletLine(), line.cursor >= line.prefixLength else { return false }
-        if line.content.trimmingCharacters(in: .whitespaces).isEmpty {
-            // leerer Listenpunkt → „- “ entfernen, Liste ist zu Ende
-            textView.insertText("", replacementRange: NSRange(location: line.lineStart, length: line.prefixLength))
-        } else {
-            let indent = (textView.string as NSString)
-                .substring(with: NSRange(location: line.lineStart, length: line.indent))
-            textView.insertText("\n" + indent + "- ", replacementRange: textView.selectedRange())
-        }
-        return true
-    }
-
-    /// Backspace direkt hinter „- “: Aufzählungszeichen entfernen, Liste beenden.
-    private func handleBackspaceInList() -> Bool {
-        guard let line = bulletLine(), line.cursor == line.prefixLength else { return false }
-        textView.insertText("", replacementRange: NSRange(location: line.lineStart + line.indent, length: 2))
-        return true
-    }
-
-    // MARK: Speichern
-
-    @objc func saveDocument(_ sender: Any?) { _ = save() }
-    @objc func saveDocumentAs(_ sender: Any?) { _ = save(askForName: true) }
-
-    /// Gibt true zurück, wenn gespeichert wurde.
-    @discardableResult
-    func save(askForName: Bool = false) -> Bool {
-        var target = fileURL
-        if target == nil || askForName {
-            guard let url = askForDesktopURL() else { return false }
-            target = url
-        }
-        do {
-            try textView.string.write(to: target!, atomically: true, encoding: .utf8)
-            fileURL = target
-            isDirty = false
-            return true
-        } catch {
-            let alert = NSAlert()
-            alert.alertStyle = .critical
-            alert.messageText = "Die Datei konnte nicht gespeichert werden."
-            alert.informativeText = error.localizedDescription
-            alert.runModal()
-            return false
-        }
-    }
-
-    /// Fragt nach einem Dateinamen und liefert den Pfad auf dem Schreibtisch.
-    private func askForDesktopURL() -> URL? {
-        let suggestion = fileURL?.deletingPathExtension().lastPathComponent ?? ""
-        while true {
-            let alert = NSAlert()
-            alert.messageText = "Auf dem Schreibtisch speichern"
-            alert.informativeText = "Wie soll die Datei heissen?"
-            alert.addButton(withTitle: "Speichern")
-            alert.addButton(withTitle: "Abbrechen")
-            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-            field.placeholderString = "Dateiname"
-            field.stringValue = suggestion
-            alert.accessoryView = field
-            alert.window.initialFirstResponder = field
-
-            guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-
-            var name = field.stringValue
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .replacingOccurrences(of: "/", with: "-")
-                .replacingOccurrences(of: ":", with: "-")
-            while name.hasPrefix(".") { name.removeFirst() }
-            if name.isEmpty { NSSound.beep(); continue }
-            if !name.lowercased().hasSuffix(".txt") { name += ".txt" }
-
-            let url = desktopURL.appendingPathComponent(name)
-            if FileManager.default.fileExists(atPath: url.path), url != fileURL {
-                let confirm = NSAlert()
-                confirm.alertStyle = .warning
-                confirm.messageText = "„\(name)“ gibt es auf dem Schreibtisch schon."
-                confirm.informativeText = "Möchtest du die bestehende Datei ersetzen?"
-                confirm.addButton(withTitle: "Ersetzen")
-                confirm.addButton(withTitle: "Anderer Name")
-                if confirm.runModal() != .alertFirstButtonReturn { continue }
-            }
-            return url
-        }
-    }
-
-    // MARK: Schliessen
-
-    /// Fragt bei ungespeicherten Änderungen nach. true = Fenster darf zu.
-    func confirmDiscardOrSave() -> Bool {
-        guard isDirty else { return true }
-        if let w = window {
-            if w.isMiniaturized { w.deminiaturize(nil) }
-            w.makeKeyAndOrderFront(nil)
-        }
-        let alert = NSAlert()
-        alert.messageText = "Änderungen an „\(window?.title ?? "Ohne Titel")“ speichern?"
-        alert.informativeText = "Wenn du nicht speicherst, gehen deine Änderungen verloren."
-        alert.addButton(withTitle: "Speichern")
-        alert.addButton(withTitle: "Abbrechen")
-        alert.addButton(withTitle: "Nicht speichern")
-        switch alert.runModal() {
-        case .alertFirstButtonReturn: return save()
-        case .alertThirdButtonReturn: return true
-        default: return false
-        }
-    }
-
-    func windowShouldClose(_ sender: NSWindow) -> Bool { confirmDiscardOrSave() }
-    func windowWillClose(_ notification: Notification) { onClose?(self) }
-}
-
 // MARK: - App
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var editors: [EditorController] = []
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
+    static var shared: AppDelegate { NSApp.delegate as! AppDelegate }
+
+    private(set) var editors: [EditorController] = []
+    private(set) var isTerminating = false
+
+    private let menuBarNote = MenuBarNote()
+    private let recentMenu = NSMenu(title: "Zuletzt geöffnet")
+    private let themeMenu = NSMenu(title: "Vorlage")
+
+    // MARK: Start
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = buildMainMenu()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        restoreSession()
+        // Falls nichts wiederhergestellt oder geöffnet wurde: leeres Fenster
+        DispatchQueue.main.async {
+            if self.editors.isEmpty { self.newDocument(nil) }
+        }
+
+        applyGlobalPrefs()
+        NotificationCenter.default.addObserver(self, selector: #selector(applyGlobalPrefs),
+                                               name: .prefsChanged, object: nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    // Beim Start ohne Dateien: automatisch ein leeres Fenster
-    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { true }
-    func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
-        newDocument(nil)
-        return true
-    }
+    // Das leere Fenster beim Start öffnen wir selbst (nach dem Wiederherstellen)
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { false }
 
     // Klick aufs Dock-Icon, während die App läuft
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -351,18 +52,217 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        for editor in editors where editor.isDirty {
-            if !editor.confirmDiscardOrSave() { return .terminateCancel }
+        for editor in editors where editor.fileURL != nil && editor.isDirty {
+            if Prefs.autosave {
+                if !editor.save() { return .terminateCancel }
+            } else if !editor.confirmDiscardOrSave() {
+                return .terminateCancel
+            }
         }
+        // Ungespeicherte Notizen bleiben als Entwurf erhalten und kommen beim nächsten Start wieder
+        isTerminating = true
+        saveSession()
         return .terminateNow
     }
 
-    // Dateien aufs Dock-Icon ziehen oder per „Öffnen mit“
-    func application(_ application: NSApplication, open urls: [URL]) {
-        urls.forEach(openFile)
+    @objc private func applyGlobalPrefs() {
+        menuBarNote.setEnabled(Prefs.menuBarNote)
     }
 
-    // MARK: Aktionen
+    // MARK: Sitzung (offene Fenster) sichern & wiederherstellen
+
+    func saveSession() {
+        var entries: [[String: String]] = []
+        var groups: [ObjectIdentifier: Int] = [:]
+        for editor in editors {
+            var entry: [String: String] = [:]
+            if let group = editor.window?.tabGroup {
+                let key = ObjectIdentifier(group)
+                let number = groups[key] ?? groups.count
+                groups[key] = number
+                entry["group"] = String(number)
+            }
+            if let url = editor.fileURL {
+                entry["path"] = url.path
+            } else {
+                editor.writeDraft()
+                guard let id = editor.draftID else { continue }
+                entry["draft"] = id
+            }
+            if let frame = editor.window?.frame { entry["frame"] = NSStringFromRect(frame) }
+            entries.append(entry)
+        }
+        UserDefaults.standard.set(entries, forKey: "session")
+    }
+
+    private func restoreSession() {
+        let entries = UserDefaults.standard.array(forKey: "session") as? [[String: String]] ?? []
+        var usedDrafts = Set<String>()
+        var lastInGroup: [String: NSWindow] = [:]   // Tabs wieder zusammenfügen
+
+        func present(_ editor: EditorController, _ entry: [String: String]) {
+            guard let w = editor.window else { return }
+            if let group = entry["group"], let host = lastInGroup[group] {
+                host.addTabbedWindow(w, ordered: .above)
+            } else {
+                restoreFrame(editor, entry)
+                editor.showWindow(nil)
+            }
+            if let group = entry["group"] { lastInGroup[group] = w }
+        }
+
+        for entry in entries {
+            if let path = entry["path"] {
+                let url = URL(fileURLWithPath: path)
+                if editors.contains(where: { $0.fileURL?.standardizedFileURL == url.standardizedFileURL }) { continue }
+                guard let text = try? EditorController.readText(from: url) else { continue }
+                let editor = makeEditor()
+                editor.setContent(text, url: url)
+                present(editor, entry)
+            } else if let id = entry["draft"], let editor = restoreDraft(id: id) {
+                usedDrafts.insert(id)
+                present(editor, entry)
+            }
+        }
+
+        // Entwürfe, die in keiner Sitzung stehen (z. B. nach einem Absturz), ebenfalls öffnen
+        let files = (try? FileManager.default.contentsOfDirectory(at: draftsURL, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.pathExtension == "txt" {
+            let id = file.deletingPathExtension().lastPathComponent
+            if !usedDrafts.contains(id), let editor = restoreDraft(id: id) { showAsTab(editor) }
+        }
+    }
+
+    /// Lädt einen Entwurf in ein neues (noch nicht angezeigtes) Editor-Fenster
+    private func restoreDraft(id: String) -> EditorController? {
+        let url = draftsURL.appendingPathComponent(id + ".txt")
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        if text.isEmpty {
+            try? FileManager.default.removeItem(at: url)
+            return nil
+        }
+        let editor = makeEditor()
+        editor.loadDraft(text, id: id)
+        return editor
+    }
+
+    private func restoreFrame(_ editor: EditorController, _ entry: [String: String]) {
+        guard let s = entry["frame"] else { return }
+        let rect = NSRectFromString(s)
+        if rect.width > 100 && rect.height > 100 { editor.window?.setFrame(rect, display: false) }
+    }
+
+    // MARK: Dateien öffnen
+
+    // Dateien aufs Dock-Icon ziehen oder per „Öffnen mit“
+    func application(_ application: NSApplication, open urls: [URL]) {
+        urls.forEach { openFile($0) }
+    }
+
+    /// ⌘N: neues, eigenes Fenster
+    @objc func newDocument(_ sender: Any?) {
+        makeEditor().showWindow(nil)
+    }
+
+    /// ⌘T: Schnellnotiz als neuer Tab im aktuellen Fenster
+    @objc func newTab(_ sender: Any?) {
+        showAsTab(makeEditor())
+    }
+
+    // „+“ in der Tableiste
+    @objc func newWindowForTab(_ sender: Any?) {
+        newTab(sender)
+    }
+
+    /// Zeigt einen Editor als Tab im vordersten Textli-Fenster (oder als eigenes Fenster, falls keins offen ist)
+    private func showAsTab(_ editor: EditorController) {
+        guard let w = editor.window else { return }
+        let candidates = [NSApp.keyWindow, NSApp.mainWindow] + editors.reversed().map { $0.window }
+        let host = candidates.compactMap { $0 }.first { candidate in
+            candidate !== w && candidate.isVisible && editors.contains { $0.window === candidate }
+        }
+        if let host {
+            host.addTabbedWindow(w, ordered: .above)
+            w.makeKeyAndOrderFront(nil)
+        } else {
+            editor.showWindow(nil)
+        }
+    }
+
+    @objc func openDocument(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.plainText]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.directoryURL = Prefs.saveFolder
+        if panel.runModal() == .OK { panel.urls.forEach { openFile($0) } }
+    }
+
+    func openFile(_ url: URL, preferredEditor: EditorController? = nil) {
+        if let existing = editors.first(where: { $0.fileURL?.standardizedFileURL == url.standardizedFileURL }) {
+            existing.showWindow(nil)
+            return
+        }
+        let text: String
+        do {
+            text = try EditorController.readText(from: url)
+        } catch {
+            let alert = NSAlert()
+            alert.alertStyle = .critical
+            alert.messageText = "„\(url.lastPathComponent)“ konnte nicht geöffnet werden."
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+            return
+        }
+
+        // Aus der Seitenleiste: im gleichen Fenster öffnen, wenn dort nichts Ungesichertes ist
+        var target: EditorController?
+        if let p = preferredEditor {
+            if p.fileURL != nil && p.isDirty && Prefs.autosave { p.save() }
+            if p.isEmptyAndUntouched || (p.fileURL != nil && !p.isDirty) { target = p }
+        }
+        if target == nil { target = editors.first(where: { $0.isEmptyAndUntouched }) }
+        let editor: EditorController
+        if let target {
+            editor = target
+            editor.setContent(text, url: url)
+            editor.showWindow(nil)
+        } else {
+            editor = makeEditor()
+            editor.setContent(text, url: url)
+            showAsTab(editor)
+        }
+        Recents.add(url)
+        saveSession()
+    }
+
+    @objc func openRecent(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        openFile(url)
+    }
+
+    @objc func clearRecents(_ sender: Any?) {
+        Recents.clear()
+    }
+
+    private func makeEditor() -> EditorController {
+        let editor = EditorController()
+        if let last = editors.last?.window {
+            editor.window?.setFrame(last.frame, display: false)
+            editor.window?.setFrameTopLeftPoint(NSPoint(x: last.frame.minX + 24, y: last.frame.maxY - 24))
+        } else {
+            editor.window?.center()
+        }
+        editor.onClose = { [weak self] closed in
+            guard let self else { return }
+            self.editors.removeAll { $0 === closed }
+            if !self.isTerminating { self.saveSession() }
+        }
+        editors.append(editor)
+        return editor
+    }
+
+    // MARK: Darstellung
 
     @objc func showSettings(_ sender: Any?) {
         SettingsController.shared.showWindow(nil)
@@ -379,61 +279,82 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ThemeManager.shared.theme = t
     }
 
-    @objc func choosePreset(_ sender: NSMenuItem) {
-        guard ThemeManager.presets.indices.contains(sender.tag) else { return }
-        ThemeManager.shared.theme = ThemeManager.presets[sender.tag]
+    @objc func chooseTheme(_ sender: NSMenuItem) {
+        let all = ThemeManager.shared.allThemes
+        guard all.indices.contains(sender.tag) else { return }
+        ThemeManager.shared.theme = all[sender.tag]
     }
 
-    @objc func newDocument(_ sender: Any?) {
-        makeEditor().showWindow(nil)
-    }
+    @objc func toggleSidebar(_ sender: Any?) { Prefs.showSidebar.toggle() }
+    @objc func toggleStatusBar(_ sender: Any?) { Prefs.showStatusBar.toggle() }
 
-    @objc func openDocument(_ sender: Any?) {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.plainText]
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        panel.directoryURL = desktopURL
-        if panel.runModal() == .OK { panel.urls.forEach(openFile) }
-    }
-
-    private func openFile(_ url: URL) {
-        if let existing = editors.first(where: { $0.fileURL?.standardizedFileURL == url.standardizedFileURL }) {
-            existing.showWindow(nil)
-            return
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(toggleSidebar(_:)):   menuItem.state = Prefs.showSidebar ? .on : .off
+        case #selector(toggleStatusBar(_:)): menuItem.state = Prefs.showStatusBar ? .on : .off
+        case #selector(chooseTheme(_:)):
+            let all = ThemeManager.shared.allThemes
+            let current = ThemeManager.shared.theme
+            menuItem.state = all.indices.contains(menuItem.tag) && all[menuItem.tag].looksLike(current) ? .on : .off
+        default: break
         }
-        let text: String
-        do {
-            text = try EditorController.readText(from: url)
-        } catch {
-            let alert = NSAlert()
-            alert.alertStyle = .critical
-            alert.messageText = "„\(url.lastPathComponent)“ konnte nicht geöffnet werden."
-            alert.informativeText = error.localizedDescription
-            alert.runModal()
-            return
-        }
-        // Ein leeres, unberührtes Fenster wird wiederverwendet
-        let editor = editors.first(where: { $0.isEmptyAndUntouched }) ?? makeEditor()
-        editor.setContent(text, url: url)
-        editor.showWindow(nil)
+        return true
     }
 
-    private func makeEditor() -> EditorController {
-        let editor = EditorController()
-        if let last = editors.last?.window {
-            editor.window?.setFrameTopLeftPoint(NSPoint(x: last.frame.minX + 24, y: last.frame.maxY - 24))
-        } else {
-            editor.window?.center()
+    // MARK: Dynamische Menüs
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === recentMenu {
+            menu.removeAllItems()
+            let urls = Recents.urls
+            if urls.isEmpty {
+                let empty = NSMenuItem(title: "Keine Einträge", action: nil, keyEquivalent: "")
+                empty.isEnabled = false
+                menu.addItem(empty)
+            }
+            for url in urls { menu.addItem(recentItem(url)) }
+            menu.addItem(.separator())
+            menu.addItem(NSMenuItem(title: "Liste löschen", action: #selector(clearRecents(_:)), keyEquivalent: ""))
         }
-        editor.onClose = { [weak self] closed in
-            self?.editors.removeAll { $0 === closed }
-        }
-        editors.append(editor)
-        return editor
     }
 
-    // MARK: Menü
+    /// Vorlagen-Menü neu aufbauen (beim Start und wenn sich Vorlagen ändern), damit ⌥⌘1 … ⌥⌘9 immer funktionieren
+    @objc private func rebuildThemeMenu() {
+        themeMenu.removeAllItems()
+        for (i, theme) in ThemeManager.shared.allThemes.enumerated() {
+            if i == ThemeManager.presets.count { themeMenu.addItem(.separator()) }
+            let item = NSMenuItem(title: theme.name, action: #selector(chooseTheme(_:)),
+                                  keyEquivalent: i < 9 ? "\(i + 1)" : "")
+            item.keyEquivalentModifierMask = [.command, .option]
+            item.tag = i
+            themeMenu.addItem(item)
+        }
+    }
+
+    private func recentItem(_ url: URL) -> NSMenuItem {
+        let item = NSMenuItem(title: url.lastPathComponent, action: #selector(openRecent(_:)), keyEquivalent: "")
+        item.representedObject = url
+        item.target = self
+        item.image = NSWorkspace.shared.icon(forFile: url.path)
+        item.image?.size = NSSize(width: 16, height: 16)
+        return item
+    }
+
+    // Rechtsklick aufs Dock-Icon
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        let new = NSMenuItem(title: "Neue Notiz", action: #selector(newTab(_:)), keyEquivalent: "")
+        new.target = self
+        menu.addItem(new)
+        let recents = Recents.urls.prefix(6)
+        if !recents.isEmpty {
+            menu.addItem(.separator())
+            for url in recents { menu.addItem(recentItem(url)) }
+        }
+        return menu
+    }
+
+    // MARK: Hauptmenü
 
     private func buildMainMenu() -> NSMenu {
         let main = NSMenu()
@@ -442,6 +363,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
             let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
             i.keyEquivalentModifierMask = mods
+            return i
+        }
+        func findItem(_ title: String, _ key: String, _ mods: NSEvent.ModifierFlags, _ action: NSTextFinder.Action) -> NSMenuItem {
+            let i = item(title, #selector(NSTextView.performFindPanelAction(_:)), key, mods)
+            i.tag = action.rawValue
+            return i
+        }
+        func submenu(_ title: String, _ menu: NSMenu) -> NSMenuItem {
+            let i = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            i.submenu = menu
             return i
         }
         @discardableResult
@@ -453,11 +384,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             main.addItem(holder)
             return m
         }
+        let up = String(Character(UnicodeScalar(UInt16(NSUpArrowFunctionKey))!))
+        let down = String(Character(UnicodeScalar(UInt16(NSDownArrowFunctionKey))!))
+
+        recentMenu.delegate = self
+        rebuildThemeMenu()
+        NotificationCenter.default.addObserver(self, selector: #selector(rebuildThemeMenu),
+                                               name: ThemeManager.didChange, object: nil)
 
         menu(appName, [
             item("Über \(appName)", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             .separator(),
-            item("Einstellungen …", #selector(AppDelegate.showSettings(_:)), ","),
+            item("Einstellungen …", #selector(showSettings(_:)), ","),
             .separator(),
             item("\(appName) ausblenden", #selector(NSApplication.hide(_:)), "h"),
             item("Andere ausblenden", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
@@ -467,16 +405,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ])
 
         menu("Ablage", [
-            item("Neu", #selector(AppDelegate.newDocument(_:)), "n"),
-            item("Öffnen …", #selector(AppDelegate.openDocument(_:)), "o"),
+            item("Neuer Tab", #selector(newTab(_:)), "t"),
+            item("Neues Fenster", #selector(newDocument(_:)), "n"),
+            item("Öffnen …", #selector(openDocument(_:)), "o"),
+            submenu("Zuletzt geöffnet", recentMenu),
             .separator(),
             item("Schliessen", #selector(NSWindow.performClose(_:)), "w"),
             item("Speichern", #selector(EditorController.saveDocument(_:)), "s"),
             item("Speichern unter …", #selector(EditorController.saveDocumentAs(_:)), "s", [.command, .shift]),
+            .separator(),
+            item("Als PDF exportieren …", #selector(EditorController.exportPDF(_:))),
+            item("Drucken …", #selector(EditorController.printText(_:)), "p"),
         ])
 
-        let find = item("Suchen …", #selector(NSTextView.performFindPanelAction(_:)), "f")
-        find.tag = NSTextFinder.Action.showFindInterface.rawValue
         menu("Bearbeiten", [
             item("Widerrufen", Selector(("undo:")), "z"),
             item("Wiederholen", Selector(("redo:")), "z", [.command, .shift]),
@@ -486,28 +427,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Einsetzen", #selector(NSText.paste(_:)), "v"),
             item("Alles auswählen", #selector(NSText.selectAll(_:)), "a"),
             .separator(),
+            item("Zeile nach oben", #selector(EditorController.moveLineUp(_:)), up, .option),
+            item("Zeile nach unten", #selector(EditorController.moveLineDown(_:)), down, .option),
+            item("Zeile duplizieren", #selector(EditorController.duplicateLine(_:)), "d", [.command, .shift]),
+            .separator(),
             item("Link einfügen …", #selector(EditorController.insertLink(_:)), "k"),
-            find,
+            .separator(),
+            findItem("Suchen …", "f", .command, .showFindInterface),
+            findItem("Suchen und ersetzen …", "f", [.command, .option], .showReplaceInterface),
+            findItem("Weitersuchen", "g", .command, .nextMatch),
+            findItem("Vorheriges suchen", "g", [.command, .shift], .previousMatch),
         ])
 
-        var viewItems: [NSMenuItem] = [
-            item("Schrift grösser", #selector(AppDelegate.biggerFont(_:)), "+"),
-            item("Schrift kleiner", #selector(AppDelegate.smallerFont(_:)), "-"),
+        menu("Darstellung", [
+            item("Seitenleiste", #selector(toggleSidebar(_:)), "s", [.command, .control]),
+            item("Statusleiste", #selector(toggleStatusBar(_:)), "/", .command),
+            item("Fokus-Modus", #selector(EditorController.toggleFocusMode(_:)), "f", [.command, .shift]),
             .separator(),
-        ]
-        for (i, preset) in ThemeManager.presets.enumerated() {
-            let p = item(preset.name, #selector(AppDelegate.choosePreset(_:)),
-                         i < 9 ? "\(i + 1)" : "", [.command, .option])
-            p.tag = i
-            viewItems.append(p)
-        }
-        viewItems.append(.separator())
-        viewItems.append(item("Einstellungen …", #selector(AppDelegate.showSettings(_:))))
-        menu("Darstellung", viewItems)
+            item("Schrift grösser", #selector(biggerFont(_:)), "+"),
+            item("Schrift kleiner", #selector(smallerFont(_:)), "-"),
+            .separator(),
+            submenu("Vorlage", themeMenu),
+            item("Einstellungen …", #selector(showSettings(_:))),
+        ])
 
         let windowMenu = menu("Fenster", [
             item("Im Dock ablegen", #selector(NSWindow.performMiniaturize(_:)), "m"),
             item("Zoomen", #selector(NSWindow.performZoom(_:))),
+            item("Immer im Vordergrund", #selector(EditorController.toggleFloating(_:)), "t", [.command, .option]),
+            .separator(),
         ])
         NSApp.windowsMenu = windowMenu
 
