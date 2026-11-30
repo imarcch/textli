@@ -13,9 +13,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.2</string>
+    <string>2.0</string>
     <key>CFBundleVersion</key>
-    <string>3</string>
+    <string>4</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleDevelopmentRegion</key>
@@ -26,6 +26,10 @@
     <true/>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>Textli speichert deine Notizen im gewählten Ordner.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>Textli speichert deine Notizen im gewählten Ordner.</string>
     <key>NSDesktopFolderUsageDescription</key>
     <string>Textli speichert deine Textdateien auf dem Schreibtisch.</string>
     <key>CFBundleDocumentTypes</key>
