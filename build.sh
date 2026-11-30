@@ -18,15 +18,15 @@ BUNDLE="build/$APP.app"
 mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 
 swiftc -O main.swift Editor.swift Prefs.swift Theme.swift Settings.swift \
-    -o "$BUNDLE/Contents/MacOS/$APP" -framework Cocoa -framework Carbon
+    -o "$BUNDLE/Contents/MacOS/$APP" -framework Cocoa
 cp Info.plist "$BUNDLE/Contents/Info.plist"
 
-# Git-Stand und Quellordner einbauen (für „Nach Updates suchen“)
+# Versionsstand einbauen (für „Nach Updates suchen“): aus Git oder vom Updater übergeben
 PLIST="$BUNDLE/Contents/Info.plist"
-if git rev-parse HEAD >/dev/null 2>&1; then
-    /usr/libexec/PlistBuddy -c "Add :TextliCommit string $(git rev-parse HEAD)" "$PLIST"
+COMMIT="${TEXTLI_COMMIT:-$(git rev-parse HEAD 2>/dev/null || true)}"
+if [ -n "$COMMIT" ]; then
+    /usr/libexec/PlistBuddy -c "Add :TextliCommit string $COMMIT" "$PLIST"
 fi
-/usr/libexec/PlistBuddy -c "Add :TextliSourceDir string $(pwd)" "$PLIST"
 
 echo "→ Erstelle Icon …"
 if [ -f icon.png ]; then

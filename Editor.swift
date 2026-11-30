@@ -201,7 +201,7 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextViewDe
         window.isOpaque = false
         window.backgroundColor = .clear
         window.tabbingIdentifier = "TextliEditor"
-        window.tabbingMode = Prefs.useTabs ? .preferred : .disallowed
+        window.tabbingMode = .automatic
         super.init(window: window)
         window.delegate = self
 
@@ -334,8 +334,6 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextViewDe
     }
 
     @objc func applyPrefs() {
-        window?.tabbingMode = Prefs.useTabs ? .preferred : .disallowed
-
         let showSidebar = Prefs.showSidebar && !focusMode
         if sidebar.isHidden == showSidebar {
             sidebar.isHidden = !showSidebar
@@ -784,6 +782,10 @@ final class EditorController: NSWindowController, NSWindowDelegate, NSTextViewDe
 
     func windowDidBecomeKey(_ notification: Notification) {
         reloadSidebar()
+        // Tableiste mit „+“ immer anzeigen, auch bei nur einem Tab
+        if let w = window, let group = w.tabGroup, !group.isTabBarVisible {
+            w.toggleTabBar(nil)
+        }
     }
 
     func windowDidResize(_ notification: Notification) {

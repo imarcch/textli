@@ -26,8 +26,6 @@ final class SettingsController: NSWindowController {
     // Allgemein
     private let folderLabel = NSTextField(labelWithString: "")
     private let autosaveCheck = NSButton(checkboxWithTitle: "Gespeicherte Dateien automatisch sichern", target: nil, action: nil)
-    private let tabsCheck = NSButton(checkboxWithTitle: "Neue Notizen als Tabs öffnen", target: nil, action: nil)
-    private let hotKeyCheck = NSButton(checkboxWithTitle: "Schnellnotiz mit ⌃⌥N (auch aus anderen Apps)", target: nil, action: nil)
     private let menuBarCheck = NSButton(checkboxWithTitle: "Mini-Notiz in der Menüleiste", target: nil, action: nil)
     private let updatesCheck = NSButton(checkboxWithTitle: "Täglich nach Updates suchen", target: nil, action: nil)
 
@@ -195,7 +193,7 @@ final class SettingsController: NSWindowController {
         let change = NSButton(title: "Ändern …", target: self, action: #selector(chooseFolder))
         let reveal = NSButton(title: "Im Finder zeigen", target: self, action: #selector(revealFolder))
 
-        for check in [autosaveCheck, tabsCheck, hotKeyCheck, menuBarCheck, updatesCheck] {
+        for check in [autosaveCheck, menuBarCheck, updatesCheck] {
             check.target = self
             check.action = #selector(generalChanged)
         }
@@ -207,15 +205,13 @@ final class SettingsController: NSWindowController {
             [NSGridCell.emptyContentView, hint("Hier landen neue Notizen. Die Seitenleiste zeigt alle .txt-Dateien aus diesem Ordner.")],
             [label("Speichern:"), autosaveCheck],
             [NSGridCell.emptyContentView, hint("Ungespeicherte Notizen ohne Namen werden immer als Entwurf gesichert und kommen nach einem Neustart wieder.")],
-            [label("Fenster:"), tabsCheck],
-            [label("Schnellzugriff:"), hotKeyCheck],
-            [NSGridCell.emptyContentView, menuBarCheck],
+            [label("Schnellzugriff:"), menuBarCheck],
+            [NSGridCell.emptyContentView, hint("Neue Schnellnotiz jederzeit mit ⌘T oder dem „+“ in der Tableiste.")],
             [label("Updates:"), row(updatesCheck, checkNow)],
         ])
         grid.row(at: 3).topPadding = 8
         grid.row(at: 5).topPadding = 8
-        grid.row(at: 6).topPadding = 8
-        grid.row(at: 8).topPadding = 8
+        grid.row(at: 7).topPadding = 8
         return wrap(grid)
     }
 
@@ -271,8 +267,6 @@ final class SettingsController: NSWindowController {
         folderLabel.stringValue = (Prefs.saveFolder.path as NSString).abbreviatingWithTildeInPath
         folderLabel.toolTip = Prefs.saveFolder.path
         autosaveCheck.state = Prefs.autosave ? .on : .off
-        tabsCheck.state = Prefs.useTabs ? .on : .off
-        hotKeyCheck.state = Prefs.quickNoteHotKey ? .on : .off
         menuBarCheck.state = Prefs.menuBarNote ? .on : .off
         updatesCheck.state = Prefs.checkUpdates ? .on : .off
     }
@@ -326,13 +320,9 @@ final class SettingsController: NSWindowController {
         guard !updating else { return }
         // Erst alle Werte lesen: jede Zuweisung löst ein Auffrischen der Bedienelemente aus
         let autosave = autosaveCheck.state == .on
-        let tabs = tabsCheck.state == .on
-        let hotKey = hotKeyCheck.state == .on
         let menuBar = menuBarCheck.state == .on
         let updates = updatesCheck.state == .on
         if Prefs.autosave != autosave { Prefs.autosave = autosave }
-        if Prefs.useTabs != tabs { Prefs.useTabs = tabs }
-        if Prefs.quickNoteHotKey != hotKey { Prefs.quickNoteHotKey = hotKey }
         if Prefs.menuBarNote != menuBar { Prefs.menuBarNote = menuBar }
         if Prefs.checkUpdates != updates { Prefs.checkUpdates = updates }
     }

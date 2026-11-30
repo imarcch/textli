@@ -26,10 +26,9 @@ Ein schlanker Texteditor und Notizblock für macOS. Textli speichert alles als r
 - **Drucken (⌘P)** und **Als PDF exportieren**, jeweils mit der gewählten Schrift.
 
 ### Fenster & Zugriff
-- **Tabs** statt vieler Fenster (abschaltbar).
+- **Tabs:** ⌘T öffnet eine neue Schnellnotiz als Tab, die Tableiste mit „+“ ist immer sichtbar. ⌘N öffnet ein eigenes Fenster.
 - **Fokus-Modus (⇧⌘F):** Vollbild mit zentrierter, schmaler Textspalte.
 - **Immer im Vordergrund (⌥⌘T)** für das aktuelle Fenster.
-- **Schnellnotiz mit ⌃⌥N** von überall, solange Textli läuft.
 - **Mini-Notiz in der Menüleiste** (in den Einstellungen einschalten).
 
 ### Aussehen (⌘,)
@@ -55,9 +54,12 @@ bash build.sh
 ## Updates
 
 Textli prüft einmal täglich, ob es auf GitHub eine neuere Version gibt (abschaltbar).
-Mit „Jetzt aktualisieren“ öffnet sich das Terminal und führt `git pull && bash build.sh` im Quellordner aus.
-Manuell geht das über „Textli → Nach Updates suchen …“ oder direkt im Terminal.
-Die automatische Prüfung braucht ein öffentliches Repo.
+Mit „Jetzt aktualisieren“ lädt Textli den neusten Quellcode als ZIP von GitHub, baut ihn im Terminal und startet neu.
+Das klappt auch, wenn Textli nicht per Git installiert wurde. Manuell prüfst du über „Textli → Nach Updates suchen …“.
+
+Voraussetzungen:
+- Das Repo muss **öffentlich** sein, weil Textli ohne Anmeldung auf GitHub zugreift.
+- Die Xcode Command Line Tools müssen installiert sein, weil jedes Update neu gebaut wird.
 
 ## Icon
 

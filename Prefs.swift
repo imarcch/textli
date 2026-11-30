@@ -1,5 +1,4 @@
 import Cocoa
-import Carbon
 
 // MARK: - Konstanten
 
@@ -61,10 +60,8 @@ enum Prefs {
     }
 
     static var autosave: Bool { get { bool("autosave", true) } set { store(newValue, "autosave") } }
-    static var useTabs: Bool { get { bool("useTabs", true) } set { store(newValue, "useTabs") } }
     static var showStatusBar: Bool { get { bool("showStatusBar", true) } set { store(newValue, "showStatusBar") } }
     static var showSidebar: Bool { get { bool("showSidebar", false) } set { store(newValue, "showSidebar") } }
-    static var quickNoteHotKey: Bool { get { bool("quickNoteHotKey", true) } set { store(newValue, "quickNoteHotKey") } }
     static var menuBarNote: Bool { get { bool("menuBarNote", false) } set { store(newValue, "menuBarNote") } }
     static var checkUpdates: Bool { get { bool("checkUpdates", true) } set { store(newValue, "checkUpdates") } }
 
@@ -94,33 +91,6 @@ enum Recents {
 
     static func clear() {
         UserDefaults.standard.removeObject(forKey: key)
-    }
-}
-
-// MARK: - Globales Tastenkürzel (funktioniert auch, wenn Textli im Hintergrund ist)
-
-final class GlobalHotKey {
-    static var action: (() -> Void)?
-    private static var handlerInstalled = false
-    private var ref: EventHotKeyRef?
-
-    func register(keyCode: UInt32, modifiers: UInt32) {
-        unregister()
-        if !Self.handlerInstalled {
-            var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { (_, _, _) -> OSStatus in
-                DispatchQueue.main.async { GlobalHotKey.action?() }
-                return noErr
-            }, 1, &spec, nil, nil)
-            Self.handlerInstalled = true
-        }
-        let id = EventHotKeyID(signature: OSType(0x5458_4C49), id: 1) // 'TXLI'
-        RegisterEventHotKey(keyCode, modifiers, id, GetApplicationEventTarget(), 0, &ref)
-    }
-
-    func unregister() {
-        if let ref { UnregisterEventHotKey(ref) }
-        ref = nil
     }
 }
 
@@ -190,16 +160,14 @@ final class MenuBarNote: NSObject, NSTextViewDelegate {
 // MARK: - Updates aus dem GitHub-Repo
 
 enum Updater {
-    /// Vergleicht den eingebauten Git-Stand mit dem neusten Commit auf GitHub.
+    /// Vergleicht den eingebauten Stand mit dem neusten Commit auf GitHub.
+    /// Funktioniert unabhängig davon, ob Textli per Git oder per ZIP installiert wurde.
     static func check(manual: Bool) {
         Prefs.lastUpdateCheck = Date()
-        guard let current = Bundle.main.object(forInfoDictionaryKey: "TextliCommit") as? String, !current.isEmpty else {
-            if manual {
-                showInfo("Update-Prüfung nicht möglich",
-                         "Diese Version wurde nicht aus dem Git-Repo gebaut. Installiere Textli mit „git clone“ und „bash build.sh“, dann klappt es.")
-            }
-            return
-        }
+        let current = Bundle.main.object(forInfoDictionaryKey: "TextliCommit") as? String ?? ""
+        // Automatische Prüfung nur, wenn der eingebaute Stand bekannt ist (sonst jeden Tag eine Meldung)
+        if current.isEmpty && !manual { return }
+
         var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(repoOwner)/\(repoName)/commits/main")!)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 15
@@ -213,42 +181,46 @@ enum Updater {
                 guard let latest else {
                     if manual {
                         showInfo("Update-Prüfung fehlgeschlagen",
-                                 "GitHub war nicht erreichbar, oder das Repo ist privat.")
+                                 "GitHub war nicht erreichbar, oder das Repo \(repoOwner)/\(repoName) ist privat. Updates funktionieren nur mit einem öffentlichen Repo.")
                     }
                     return
                 }
                 if latest == current {
                     if manual { showInfo("Textli ist aktuell", "Du hast bereits die neuste Version.") }
                 } else {
-                    offerUpdate()
+                    offerUpdate(to: latest, versionKnown: !current.isEmpty)
                 }
             }
         }.resume()
     }
 
-    private static func offerUpdate() {
+    private static func offerUpdate(to sha: String, versionKnown: Bool) {
         let alert = NSAlert()
-        alert.messageText = "Eine neue Textli-Version ist verfügbar"
-        alert.informativeText = "Textli lädt die neuste Version aus GitHub, baut sie im Terminal und startet neu. Deine Notizen bleiben erhalten."
+        if versionKnown {
+            alert.messageText = "Eine neue Textli-Version ist verfügbar"
+        } else {
+            alert.messageText = "Neuste Textli-Version installieren?"
+            alert.informativeText = "Der Stand dieser Installation ist unbekannt (z. B. aus einer ZIP-Datei gebaut). "
+        }
+        alert.informativeText += "Textli lädt die neuste Version von GitHub, baut sie im Terminal und startet neu. Deine Notizen bleiben erhalten."
         alert.addButton(withTitle: "Jetzt aktualisieren")
         alert.addButton(withTitle: "Später")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        runUpdate()
+        runUpdate(sha: sha)
     }
 
-    private static func runUpdate() {
-        guard let dir = Bundle.main.object(forInfoDictionaryKey: "TextliSourceDir") as? String,
-              FileManager.default.fileExists(atPath: dir + "/build.sh") else {
-            showInfo("Quellordner nicht gefunden",
-                     "Öffne das Terminal, wechsle in deinen textli-Ordner und führe „git pull && bash build.sh“ aus.")
-            return
-        }
-        let quoted = "'" + dir.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    /// Lädt den Quellcode als ZIP von GitHub, baut ihn und installiert Textli neu – ganz ohne Git.
+    private static func runUpdate(sha: String) {
         let script = """
         #!/bin/bash
-        cd \(quoted) || exit 1
+        set -e
         echo "Textli wird aktualisiert …"
-        git pull --ff-only && bash build.sh
+        TMP="$(mktemp -d)"
+        cd "$TMP"
+        curl -fsSL "https://github.com/\(repoOwner)/\(repoName)/archive/\(sha).zip" -o textli.zip
+        unzip -q textli.zip
+        cd "$(find . -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+        TEXTLI_COMMIT="\(sha)" bash build.sh
         """
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("textli-update.command")
         do {

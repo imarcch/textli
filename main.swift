@@ -1,5 +1,4 @@
 import Cocoa
-import Carbon
 import UniformTypeIdentifiers
 
 // MARK: - App
@@ -10,7 +9,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private(set) var editors: [EditorController] = []
     private(set) var isTerminating = false
 
-    private let hotKey = GlobalHotKey()
     private let menuBarNote = MenuBarNote()
     private let recentMenu = NSMenu(title: "Zuletzt geöffnet")
     private let themeMenu = NSMenu(title: "Vorlage")
@@ -28,7 +26,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             if self.editors.isEmpty { self.newDocument(nil) }
         }
 
-        GlobalHotKey.action = { [weak self] in self?.quickNote() }
         applyGlobalPrefs()
         NotificationCenter.default.addObserver(self, selector: #selector(applyGlobalPrefs),
                                                name: .prefsChanged, object: nil)
@@ -74,11 +71,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     @objc private func applyGlobalPrefs() {
-        if Prefs.quickNoteHotKey {
-            hotKey.register(keyCode: UInt32(kVK_ANSI_N), modifiers: UInt32(controlKey | optionKey))
-        } else {
-            hotKey.unregister()
-        }
         menuBarNote.setEnabled(Prefs.menuBarNote)
     }
 
@@ -86,8 +78,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     func saveSession() {
         var entries: [[String: String]] = []
+        var groups: [ObjectIdentifier: Int] = [:]
         for editor in editors {
             var entry: [String: String] = [:]
+            if let group = editor.window?.tabGroup {
+                let key = ObjectIdentifier(group)
+                let number = groups[key] ?? groups.count
+                groups[key] = number
+                entry["group"] = String(number)
+            }
             if let url = editor.fileURL {
                 entry["path"] = url.path
             } else {
@@ -104,6 +103,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private func restoreSession() {
         let entries = UserDefaults.standard.array(forKey: "session") as? [[String: String]] ?? []
         var usedDrafts = Set<String>()
+        var lastInGroup: [String: NSWindow] = [:]   // Tabs wieder zusammenfügen
+
+        func present(_ editor: EditorController, _ entry: [String: String]) {
+            guard let w = editor.window else { return }
+            if let group = entry["group"], let host = lastInGroup[group] {
+                host.addTabbedWindow(w, ordered: .above)
+            } else {
+                restoreFrame(editor, entry)
+                editor.showWindow(nil)
+            }
+            if let group = entry["group"] { lastInGroup[group] = w }
+        }
 
         for entry in entries {
             if let path = entry["path"] {
@@ -112,11 +123,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 guard let text = try? EditorController.readText(from: url) else { continue }
                 let editor = makeEditor()
                 editor.setContent(text, url: url)
-                restoreFrame(editor, entry)
-                editor.showWindow(nil)
-            } else if let id = entry["draft"] {
-                guard restoreDraft(id: id, frame: entry) else { continue }
+                present(editor, entry)
+            } else if let id = entry["draft"], let editor = restoreDraft(id: id) {
                 usedDrafts.insert(id)
+                present(editor, entry)
             }
         }
 
@@ -124,22 +134,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let files = (try? FileManager.default.contentsOfDirectory(at: draftsURL, includingPropertiesForKeys: nil)) ?? []
         for file in files where file.pathExtension == "txt" {
             let id = file.deletingPathExtension().lastPathComponent
-            if !usedDrafts.contains(id) { _ = restoreDraft(id: id, frame: nil) }
+            if !usedDrafts.contains(id), let editor = restoreDraft(id: id) { showAsTab(editor) }
         }
     }
 
-    private func restoreDraft(id: String, frame entry: [String: String]?) -> Bool {
+    /// Lädt einen Entwurf in ein neues (noch nicht angezeigtes) Editor-Fenster
+    private func restoreDraft(id: String) -> EditorController? {
         let url = draftsURL.appendingPathComponent(id + ".txt")
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return false }
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         if text.isEmpty {
             try? FileManager.default.removeItem(at: url)
-            return false
+            return nil
         }
         let editor = makeEditor()
         editor.loadDraft(text, id: id)
-        if let entry { restoreFrame(editor, entry) }
-        editor.showWindow(nil)
-        return true
+        return editor
     }
 
     private func restoreFrame(_ editor: EditorController, _ entry: [String: String]) {
@@ -155,15 +164,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         urls.forEach { openFile($0) }
     }
 
+    /// ⌘N: neues, eigenes Fenster
     @objc func newDocument(_ sender: Any?) {
         makeEditor().showWindow(nil)
     }
 
+    /// ⌘T: Schnellnotiz als neuer Tab im aktuellen Fenster
+    @objc func newTab(_ sender: Any?) {
+        showAsTab(makeEditor())
+    }
+
     // „+“ in der Tableiste
     @objc func newWindowForTab(_ sender: Any?) {
-        let editor = makeEditor()
-        if let key = NSApp.keyWindow, key.tabbingMode != .disallowed, let w = editor.window {
-            key.addTabbedWindow(w, ordered: .above)
+        newTab(sender)
+    }
+
+    /// Zeigt einen Editor als Tab im vordersten Textli-Fenster (oder als eigenes Fenster, falls keins offen ist)
+    private func showAsTab(_ editor: EditorController) {
+        guard let w = editor.window else { return }
+        let candidates = [NSApp.keyWindow, NSApp.mainWindow] + editors.reversed().map { $0.window }
+        let host = candidates.compactMap { $0 }.first { candidate in
+            candidate !== w && candidate.isVisible && editors.contains { $0.window === candidate }
+        }
+        if let host {
+            host.addTabbedWindow(w, ordered: .above)
             w.makeKeyAndOrderFront(nil)
         } else {
             editor.showWindow(nil)
@@ -203,10 +227,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             if p.isEmptyAndUntouched || (p.fileURL != nil && !p.isDirty) { target = p }
         }
         if target == nil { target = editors.first(where: { $0.isEmptyAndUntouched }) }
-        let editor = target ?? makeEditor()
-
-        editor.setContent(text, url: url)
-        editor.showWindow(nil)
+        let editor: EditorController
+        if let target {
+            editor = target
+            editor.setContent(text, url: url)
+            editor.showWindow(nil)
+        } else {
+            editor = makeEditor()
+            editor.setContent(text, url: url)
+            showAsTab(editor)
+        }
         Recents.add(url)
         saveSession()
     }
@@ -235,17 +265,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         editors.append(editor)
         return editor
-    }
-
-    // MARK: Schnellnotiz (⌃⌥N, auch aus anderen Apps)
-
-    @objc func quickNote() {
-        NSApp.activate(ignoringOtherApps: true)
-        if let empty = editors.first(where: { $0.isEmptyAndUntouched }) {
-            empty.showWindow(nil)
-        } else {
-            newDocument(nil)
-        }
     }
 
     // MARK: Darstellung
@@ -330,7 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     // Rechtsklick aufs Dock-Icon
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
-        let new = NSMenuItem(title: "Neue Notiz", action: #selector(newDocument(_:)), keyEquivalent: "")
+        let new = NSMenuItem(title: "Neue Notiz", action: #selector(newTab(_:)), keyEquivalent: "")
         new.target = self
         menu.addItem(new)
         let recents = Recents.urls.prefix(6)
@@ -393,7 +412,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         ])
 
         menu("Ablage", [
-            item("Neu", #selector(newDocument(_:)), "n"),
+            item("Neuer Tab", #selector(newTab(_:)), "t"),
+            item("Neues Fenster", #selector(newDocument(_:)), "n"),
             item("Öffnen …", #selector(openDocument(_:)), "o"),
             submenu("Zuletzt geöffnet", recentMenu),
             .separator(),
